@@ -14,7 +14,7 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(QALCULATE REQUIRED IMPORTED_TARGET libqalculate)
 
 # Everything without a window, so the tests can use it
-add_library(core STATIC src/apps.cpp src/search.cpp src/usage.cpp src/calc.cpp src/dictionary.cpp src/store.cpp src/wallpaper.cpp src/pomodoro.cpp)
+add_library(core STATIC src/apps.cpp src/search.cpp src/usage.cpp src/calc.cpp src/typst.cpp src/dictionary.cpp src/store.cpp src/wallpaper.cpp src/pomodoro.cpp)
 target_include_directories(core PUBLIC src)
 target_link_libraries(core PUBLIC Qt6::Core Qt6::Gui Qt6::Sql PkgConfig::QALCULATE)
 

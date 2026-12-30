@@ -7,7 +7,7 @@
 
 <p align="center"><strong>A keyboard-first app launcher for Hyprland based on raycast.</strong></p>
 
-Open Pengcast and start typing. Search for an app by name, enter a calculation like `25 * 4`, or type `10 km to miles`. The apps you use most move to the top of your results.
+Open Pengcast and start typing. Search for an app by name, enter a calculation like `25 * 4`, or type `10 km to miles`. [Typst](https://typst.app) maths works too, such as `sqrt(5) / 2` or `sum_(k=1)^10 k^2`. The apps you use most move to the top of your results.
 
 You can also search your clipboard, look up words offline, change wallpapers and start a focus timer without leaving the keyboard.
 

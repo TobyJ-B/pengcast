@@ -1,4 +1,5 @@
 #include "calc.h"
+#include "typst.h"
 
 #include <QFile>
 #include <QHash>
@@ -36,7 +37,9 @@ QString toExpression(const QString &text)
     QString s = text.simplified();
     s.remove(re("^(what is|what's|calculate|calc)\\s+")).remove(re("\\s*[=?]+$"));
     s.replace(u'×', u'*').replace(u'÷', u'/').replace(u'−', u'-').replace(u'–', u'-');
-    if (!s.contains(RE("\\d")) || s.size() > 200) return {};
+    if (s.size() > 200) return {};
+    if (looksLikeTypst(s)) return fromTypst(s);
+    if (!s.contains(RE("\\d"))) return {};
     if (s.contains(RE("^\\d{1,4}([-/.])\\d{1,2}\\1\\d{1,4}$"))) return {}; // a date
     if (s.contains(RE("[-+*/^(,.]$"))) return {};                          // still typing
 
@@ -338,8 +341,8 @@ std::optional<Answer> calculate(const QString &text)
         CALCULATOR->loadExchangeRates();
         CALCULATOR->loadGlobalDefinitions();
     }
-    // App names such as "1password" would otherwise turn into a product of units
-    auto words = RE("0x[0-9a-fA-F]+|0b[01]+|\\d[\\d.]*(?:[eE][-+]?\\d+)?|([\\p{L}_°][\\p{L}\\d_°]*)").globalMatch(expression);
+    // (\k is a variable of a sum or integral.) App names such as "1password" would otherwise turn into a product of units
+    auto words = RE("\\\\\\p{L}|0x[0-9a-fA-F]+|0b[01]+|\\d[\\d.]*(?:[eE][-+]?\\d+)?|([\\p{L}_°][\\p{L}\\d_°]*)").globalMatch(expression);
     while (words.hasNext())
         if (const QString w = words.next().captured(1); !w.isEmpty() && !knownWord(w.toStdString())) return {};
 
@@ -352,6 +355,8 @@ std::optional<Answer> calculate(const QString &text)
     po.use_unicode_signs = true;
     po.min_exp = 21;
     po.number_fraction_format = FRACTION_DECIMAL;
+    po.interval_display = INTERVAL_DISPLAY_SIGNIFICANT_DIGITS; // 1.118034 rather than "interval(1.1180339, 1.1180340)"
+    po.show_ending_zeroes = false;
     if (money || expression.contains(RE("[$£€¥]"))) {
         po.use_max_decimals = true;
         po.max_decimals = 2;
@@ -360,7 +365,7 @@ std::optional<Answer> calculate(const QString &text)
     QString result = QString::fromStdString(CALCULATOR->calculateAndPrint(expression.toStdString(), 1000, eo, po)).simplified().replace(u'−', u'-').replace(" ∕ ", "/");
     for (CalculatorMessage *msg = CALCULATOR->message(); msg; msg = CALCULATOR->nextMessage())
         if (msg->type() == MESSAGE_ERROR) return {};
-    if (result.isEmpty() || result.contains(RE("aborted|timed out|undefined|\\w\\(", RE::CaseInsensitiveOption))) return {};
+    if (result.isEmpty() || result.contains(RE("aborted|timed out|undefined|[\\wΣ∏∫]\\(", RE::CaseInsensitiveOption))) return {};
 
     if (const auto m = RE("^\"(\\d{4}-\\d\\d-\\d\\d)\"$").match(result); m.hasMatch())
         result = QLocale(QLocale::English, QLocale::UnitedKingdom).toString(QDate::fromString(m.captured(1), Qt::ISODate), "dddd d MMMM yyyy");

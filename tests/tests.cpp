@@ -14,6 +14,7 @@
 #include <QTimeZone>
 #include <QFile>
 #include <QTemporaryDir>
+#include <cmath>
 #include <cstdio>
 
 static int failures = 0;
@@ -88,6 +89,7 @@ static void calculator()
     CHECK(result("10ft in m") == "3.048 m");
     CHECK(result("72f to c").startsWith("22.2") && result("72f to c").endsWith("°C"));
     CHECK(result("255 to hex") == "FF");
+    CHECK(result("sqrt(2)").startsWith("1.41421") && result("pi * 2").startsWith("6.28318") && result("2^0.5").startsWith("1.41421"));
     CHECK(calculate("10ft in m")->from == "Feet" && calculate("10ft in m")->to == "Meters");
     for (const char *name : {"7zip", "1password", "0 A.D.", "7 days to die", "half-life 2", "portal 2", "2048", "3d", "2+", "firefox", "1/2/2026"})
         CHECK(result(name) == "none");
@@ -106,6 +108,26 @@ static void calculator()
     CHECK(clockAnswer("days until 25 december", now)->result == "177 days");
     CHECK(clockAnswer("days until 1 june", now)->result == "335 days");
     CHECK(!clockAnswer("5 in tokyo", now) && !clockAnswer("time in nowhere", now) && !clockAnswer("5pm in m", now));
+}
+
+static void typst()
+{
+    const auto near = [](const char *q, double wanted) { return std::abs(result(q).remove(u',').toDouble() - wanted) < 1e-6; };
+    CHECK(near("sqrt(5) / 2", 1.118033989) && near("sqrt(pi)", 1.772453851) && near("$sqrt(5) / 2$", 1.118033989));
+    CHECK(result("sum_(k=1)^10 k^2") == "385" && result("sum_(k = 1)^(10) k^2") == "385" && result("sum^10_(k=1) k^2") == "385");
+    CHECK(result("sum_(n=1)^1000 n") == "500,500");
+    CHECK(result("sum_(k=1)^10 k^2 + 1") == "386" && result("sum_(k=1)^10 (k^2 + 1)") == "395");
+    CHECK(result("sum_(k=0)^3 (-1)^k") == "0" && near("sum_(k=0)^20 1/k!", 2.718281828));
+    CHECK(result("sum_(i=1)^4 sum_(j=1)^i i j") == "65");
+    CHECK(result("2 product_(k=1)^5 k") == "240" && result("sqrt(sum_(k=1)^3 k^3)") == "6");
+    CHECK(near("integral_0^1 x^2 dif x", 1.0 / 3) && near("integral_0^1 x^2 dx", 1.0 / 3) && result("integral_0^2 (x + 1) dif x") == "4");
+    CHECK(near("integral_(-oo)^oo e^(-x^2) dif x", 1.772453851) && near("integral_0^1 integral_0^1 x y dif x dif y", 0.25));
+    CHECK(result("lim_(x -> 0) sin(x)/x") == "1" && near("lim_(n->oo) (1 + 1/n)^n", 2.718281828));
+    CHECK(near("frac(1, 3) + 1", 4.0 / 3) && result("root(3, 27)") == "3" && result("binom(5, 2)") == "10");
+    CHECK(result("log_2(8)") == "3" && result("log_2 8") == "3" && result("sin^2(1) + cos^2(1)") == "1");
+    CHECK(result("3 dot 4") == "12" && result("abs(-3) dot 2") == "6" && result("binom(200, 1)") == "200" && result("-2^2 dot 1") == "-4");
+    for (const char *unfinished : {"sum_(k=1)", "sum_(k=1)^10", "sum_(k=1)^10 n", "integral_0^1 x^2", "frac(1", "frac(1)", "log_2", "2 dot", "$5", "polka dot 2"})
+        CHECK(result(unfinished) == "none");
 }
 
 static void history(const QString &file)
@@ -183,6 +205,7 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     calculator();
+    typst();
     // Command lines
     CHECK(commandLine(withExec("firefox %u")) == QStringList({"firefox"}));
     CHECK(commandLine(withExec("a --name=%c %i --rate 5%% %F")) == QStringList({"a", "--name=My App", "--icon", "pic", "--rate", "5%"}));
