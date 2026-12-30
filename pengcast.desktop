@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Pengcast
+Exec=launcher
+Icon=pengcast
+Terminal=false
+Categories=Utility;

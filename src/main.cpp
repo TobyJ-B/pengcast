@@ -2,6 +2,7 @@
 
 #include <LayerShellQt/Window>
 #include <QApplication>
+#include <QFile>
 #include <QIcon>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -14,8 +15,8 @@
 
 int main(int argc, char **argv)
 {
-    // launcher [clipboard|define|calculations|wallpaper], --record-clipboard for wl-paste to run,
-    // or --restore-wallpaper at login
+    // launcher [clipboard|define|calculations|wallpaper|pomodoro], --record-clipboard for wl-paste to run,
+    // --restore-wallpaper at login, or --pomodoro-done <file> when a timer ends
     const QByteArray wanted = argc > 1 ? argv[1] : "";
     const QString data = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/launcher";
     if (wanted == "--record-clipboard") {
@@ -38,8 +39,17 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    if (wanted == "--pomodoro-done" && argc > 2) {
+        QCoreApplication app(argc, argv);
+        finishPomodoro(QFile::decodeName(argv[2]));
+        return 0;
+    }
+
     QApplication app(argc, argv);
     app.setApplicationName("launcher");
+    app.setApplicationDisplayName("Pengcast");
+    app.setDesktopFileName("pengcast");
+    app.setWindowIcon(QIcon(":/icons/pengcast.png"));
 
     // Pressing the key again closes the launcher that is already open
     const QString socket = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + "/launcher.sock";
@@ -61,7 +71,8 @@ int main(int argc, char **argv)
     Panel panel(loadApps(QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation),
                          qEnvironmentVariable("XDG_CURRENT_DESKTOP").split(u':')),
                 data, wanted == "clipboard" ? Mode::Clipboard : wanted == "define" ? Mode::Dictionary
-                      : wanted == "calculations" ? Mode::Calculations : wanted == "wallpaper" ? Mode::Wallpaper : Mode::Root);
+                      : wanted == "calculations" ? Mode::Calculations : wanted == "wallpaper" ? Mode::Wallpaper
+                      : wanted == "pomodoro" ? Mode::Pomodoro : Mode::Root);
 
     // A layer above every window, on the monitor in use, that takes the keyboard while it is open
     panel.winId();

@@ -3,6 +3,7 @@
 #include "calc.h"
 #include "desktop.h"
 #include "dictionary.h"
+#include "pomodoro.h"
 #include "store.h"
 #include "usage.h"
 #include "wallpaper.h"
@@ -12,14 +13,15 @@
 #include <QPixmap>
 #include <QTextDocument>
 #include <QThreadPool>
+#include <QTimer>
 #include <QWidget>
 #include <functional>
 
-enum class Mode { Root, Clipboard, Dictionary, Calculations, Wallpaper };
+enum class Mode { Root, Clipboard, Dictionary, Calculations, Wallpaper, Pomodoro };
 
 // One result. `index` points into the list for its type.
 struct Item {
-    enum Type { Application, Calculator, Define, Clipping, Word, Past, Picture } type;
+    enum Type { Application, Calculator, Define, Clipping, Word, Past, Picture, Countdown, StartTimer, StopTimer } type;
     int index = 0;
     QString section; // a heading is shown where this changes
 };
@@ -62,6 +64,9 @@ private:
     void removeSelected();
     void setWallpaper(const QString &monitor);
     void makePreviews();
+    void refreshPomodoro();
+    void changePomodoro(const Pomodoro &next, bool close);
+    QString pomodoroFile() const { return dataDir + "/pomodoro.json"; }
     QList<MenuEntry> actions();
     void showMenu(const QList<MenuEntry> &entries, bool filter = false);
     // Layout
@@ -78,6 +83,7 @@ private:
     // Drawing
     void drawRow(QPainter &, int index, QRect row);
     void drawCard(QPainter &, QRect card);
+    void drawCountdown(QPainter &, QRect card);
     void drawClip(QPainter &, const Clip &, QRect area);
     void drawWallpaper(QPainter &, const QString &file, QRect area);
     void drawInfo(QPainter &, const QList<QPair<QString, QString>> &info, QRect area);
@@ -108,6 +114,9 @@ private:
     QList<Monitor> screens;
     QHash<QString, QImage> previews;
     QThreadPool previewMaker;
+    Pomodoro pomodoro;
+    int minutes = 0; // typed, instead of the usual length
+    QTimer tick;
     QString defining; // "define <this>" typed in the root search
     std::optional<ClipKind> filter;
     std::optional<Answer> answer;

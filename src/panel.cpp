@@ -59,7 +59,8 @@ Panel::Panel(QList<App> a, const QString &dir, Mode start)
     apps << command("clipboard", "Clipboard History", "paste copy clips", "klipper")
          << command("define", "Define Word", "dictionary definition meaning", "accessories-dictionary-symbolic")
          << command("calculations", "Calculator History", "maths sums", "accessories-calculator")
-         << command("wallpaper", "Change Wallpaper", "background desktop picture", "preferences-desktop-wallpaper");
+         << command("wallpaper", "Change Wallpaper", "background desktop picture", "preferences-desktop-wallpaper")
+         << command("pomodoro", "Pomodoro", "timer focus break countdown", pomodoroIcon(dir + "/icons", "pomodoro"));
     previewMaker.setMaxThreadCount(2);
 
     setAttribute(Qt::WA_TranslucentBackground);
@@ -80,6 +81,14 @@ Panel::Panel(QList<App> a, const QString &dir, Mode start)
     field.installEventFilter(this);
     connect(&field, &QLineEdit::textChanged, this, [this] { refresh(); });
     setFocusProxy(&field);
+    pomodoro = settled(loadPomodoro(pomodoroFile()), QDateTime::currentMSecsSinceEpoch());
+    connect(&tick, &QTimer::timeout, this, [this] {
+        if (!pomodoro.endsAt) return;
+        pomodoro = settled(pomodoro, QDateTime::currentMSecsSinceEpoch());
+        if (!pomodoro.endsAt && mode == Mode::Pomodoro) refresh();
+        update();
+    });
+    tick.start(250);
     setMode(start);
 }
 
@@ -101,7 +110,8 @@ void Panel::setMode(Mode next, const QString &query)
     filter.reset();
     menu.clear();
     field.setPlaceholderText(mode == Mode::Clipboard ? "Type to filter entries…" : mode == Mode::Dictionary ? "Search for a word…"
-                             : mode == Mode::Calculations ? "Search calculations…" : mode == Mode::Wallpaper ? "Search wallpapers…" : "Search for apps and commands…");
+                             : mode == Mode::Calculations ? "Search calculations…" : mode == Mode::Wallpaper ? "Search wallpapers…"
+                             : mode == Mode::Pomodoro ? "Type minutes for a different length…" : "Search for apps and commands…");
     if (mode == Mode::Wallpaper) {
         allPictures = findWallpapers(QDir::homePath() + "/Pictures/Wallpapers");
         shown = loadWallpapers(dataDir + "/wallpaper.json");
@@ -150,6 +160,8 @@ void Panel::refresh(int keep)
         for (const QString &file : allPictures)
             if (query.trimmed().isEmpty() || matchScore(query, QFileInfo(file).completeBaseName())) pictures << file;
         for (int i = 0; i < pictures.size(); ++i) items.append({Item::Picture, i, {}});
+    } else if (mode == Mode::Pomodoro) {
+        refreshPomodoro();
     } else {
         past = store.calculations(query);
         for (int i = 0; i < past.size(); ++i) items.append({Item::Past, i, ageOf(past[i].when)});
@@ -169,6 +181,31 @@ void Panel::refreshRoot()
     defining = define.match(field.text()).captured(1).trimmed();
     if (!defining.isEmpty()) items.append({Item::Define, 0, section});
     for (int i : search(apps, field.text(), usage, QDateTime::currentSecsSinceEpoch())) items.append({Item::Application, i, section});
+}
+
+void Panel::refreshPomodoro()
+{
+    const QString query = field.text().trimmed();
+    bool number = false;
+    minutes = query.toInt(&number);
+    if (number && (minutes < 1 || minutes > 600)) return;
+    if (pomodoro.active() && query.isEmpty()) items << Item{Item::Countdown, 0, {}} << Item{Item::StopTimer, 0, {}};
+    QList<Phase> phases = {Phase::Focus, Phase::ShortBreak, Phase::LongBreak};
+    if (!pomodoro.active()) { // what comes next goes first
+        phases.removeOne(pomodoro.phase);
+        phases.prepend(pomodoro.phase);
+    }
+    for (Phase p : phases)
+        if (number || query.isEmpty() || matchScore(query, phaseName(p))) items.append({Item::StartTimer, int(p), {}});
+}
+
+void Panel::changePomodoro(const Pomodoro &next, bool close)
+{
+    const QString problem = applyPomodoro(pomodoroFile(), next);
+    if (problem.isEmpty() && close) return qApp->quit();
+    pomodoro = problem.isEmpty() ? next : loadPomodoro(pomodoroFile());
+    refresh();
+    error = problem;
 }
 
 void Panel::askCalculator()
@@ -274,7 +311,7 @@ void Panel::open(int index)
         usage.record(app.id, now);
         if (!isCommand(app)) return qApp->quit();
         setMode(isDefine(app) ? Mode::Dictionary : app.id == "command:clipboard" ? Mode::Clipboard
-                : app.id == "command:wallpaper" ? Mode::Wallpaper : Mode::Calculations);
+                : app.id == "command:wallpaper" ? Mode::Wallpaper : app.id == "command:pomodoro" ? Mode::Pomodoro : Mode::Calculations);
     } else if (item.type == Item::Clipping) {
         useClip(true);
     } else if (item.type == Item::Word) {
@@ -282,6 +319,14 @@ void Panel::open(int index)
         if (!senses.isEmpty()) copyAndClose(senses[0].definition.toUtf8(), "text/plain", false);
     } else if (item.type == Item::Picture) {
         setWallpaper("*");
+    } else if (item.type == Item::Countdown) {
+        const qint64 ms = QDateTime::currentMSecsSinceEpoch();
+        changePomodoro(pomodoro.endsAt ? paused(pomodoro, ms) : resumed(pomodoro, ms), false);
+    } else if (item.type == Item::StopTimer) {
+        changePomodoro(stopped(pomodoro, QDateTime::currentMSecsSinceEpoch()), false);
+    } else if (item.type == Item::StartTimer) {
+        const Phase phase = Phase(item.index);
+        changePomodoro(started(pomodoro, phase, minutes ? minutes : phaseMinutes(phase), QDateTime::currentMSecsSinceEpoch()), true);
     } else {
         copyAndClose(past[item.index].result.toUtf8(), "text/plain", false);
     }
@@ -396,6 +441,12 @@ QList<MenuEntry> Panel::actions()
             QDesktopServices::openUrl(QUrl::fromLocalFile(QDir::homePath() + "/Pictures/Wallpapers"));
             qApp->quit();
         }});
+    } else if (item.type == Item::Countdown) {
+        out.append({pomodoro.endsAt ? "Pause" : "Resume", "↵", [this] { open(selected); }});
+    } else if (item.type == Item::StopTimer) {
+        out.append({"Stop", "↵", [this] { open(selected); }});
+    } else if (item.type == Item::StartTimer) {
+        out.append({"Start", "↵", [this] { open(selected); }});
     } else if (item.type == Item::Calculator) {
         out.append({"Copy Answer", "↵", [this] { open(selected); }});
         out.append({"Copy Unformatted Answer", "ctrl ↵", [this] { copyAndClose(QString(answer->result).remove(u',').toUtf8(), "text/plain", false); }});
@@ -414,10 +465,12 @@ void Panel::showMenu(const QList<MenuEntry> &entries, bool isFilter)
 
 // --- Layout
 
+static bool isCard(const Item &item) { return item.type == Item::Calculator || item.type == Item::Countdown; }
+
 int Panel::heightOf(int i) const
 {
     const bool heading = !items[i].section.isEmpty() && (i == 0 || items[i - 1].section != items[i].section);
-    return (heading ? Heading : 0) + (items[i].type == Item::Calculator ? Card : Row);
+    return (heading ? Heading : 0) + (isCard(items[i]) ? Card : Row);
 }
 
 int Panel::topOf(int index) const
@@ -432,7 +485,7 @@ int Panel::contentHeight() const { return topOf(items.size()); }
 QRect Panel::frame() const
 {
     // Centred at full size, so the search box stays put while the list grows and shrinks
-    const int list = mode == Mode::Root ? std::clamp(contentHeight(), Row, List) : List;
+    const int list = mode == Mode::Root || mode == Mode::Pomodoro ? std::clamp(contentHeight(), Row, List) : List;
     return {(width() - Width) / 2, (height() - FullHeight) / 2, Width, Header + list + 2 + Footer};
 }
 
@@ -481,7 +534,7 @@ QPixmap Panel::icon(const QString &name, int size)
     const QString key = name + ':' + QString::number(size);
     const auto it = icons.constFind(key);
     if (it != icons.constEnd()) return *it;
-    const QIcon found = name.startsWith(u'/') ? QIcon(name) : QIcon::fromTheme(name);
+    const QIcon found = name.startsWith(u'/') || name.startsWith(u':') ? QIcon(name) : QIcon::fromTheme(name);
     QPixmap pixels = found.pixmap(QSize(size, size), devicePixelRatioF());
     if (pixels.isNull()) pixels = QIcon::fromTheme("application-x-executable").pixmap(QSize(size, size), devicePixelRatioF());
     return *icons.insert(key, pixels);
@@ -541,6 +594,8 @@ void Panel::drawRow(QPainter &p, int index, QRect row)
         const App &app = apps[item.index];
         name = app.name;
         kind = isCommand(app) ? "Command" : "Application";
+        if (app.id == "command:pomodoro" && pomodoro.active())
+            kind = phaseName(pomodoro.phase) + (pomodoro.endsAt ? " " : " paused ") + clockText(pomodoro.remaining(QDateTime::currentMSecsSinceEpoch()));
         drawCentred(p, icon(app.icon), at);
     } else if (item.type == Item::Define) {
         name = "Define “" + defining + "”";
@@ -579,6 +634,14 @@ void Panel::drawRow(QPainter &p, int index, QRect row)
             }
             drawCentred(p, thumb, at);
         }
+    } else if (item.type == Item::StartTimer) {
+        const Phase phase = Phase(item.index);
+        name = "Start " + phaseName(phase);
+        kind = QString("%1 min").arg(minutes ? minutes : phaseMinutes(phase));
+        drawCentred(p, icon(phaseIcon(dataDir + "/icons", phase)), at);
+    } else if (item.type == Item::StopTimer) {
+        name = "Stop Timer";
+        drawCentred(p, icon(pomodoroIcon(dataDir + "/icons", "stop")), at);
     } else {
         name = past[item.index].question;
         kind = "= " + past[item.index].result;
@@ -624,6 +687,23 @@ void Panel::drawCard(QPainter &p, QRect card)
     p.setFont(sized(1.3));
     p.setPen(Dim);
     p.drawText(card, Qt::AlignCenter, "→");
+}
+
+void Panel::drawCountdown(QPainter &p, QRect card)
+{
+    p.setPen(selected == 0 ? QPen(Selection, 2) : QPen(Qt::NoPen));
+    p.setBrush(Raised);
+    p.drawRoundedRect(QRectF(card).adjusted(1, 1, -1, -1), 8, 8);
+    drawCentred(p, icon(phaseIcon(dataDir + "/icons", pomodoro.phase), 72), QRect(card.x() + 24, card.y(), 72, card.height()));
+    p.setFont(sized(2.4, true));
+    p.setPen(pomodoro.endsAt ? Text : Dim);
+    p.drawText(card.adjusted(0, 14, 0, -42), Qt::AlignCenter, clockText(pomodoro.remaining(QDateTime::currentMSecsSinceEpoch())));
+    QString label = phaseName(pomodoro.phase);
+    if (pomodoro.phase == Phase::Focus) label += QString(" %1 of %2").arg(pomodoro.done % SessionsPerRound + 1).arg(SessionsPerRound);
+    if (!pomodoro.endsAt) label += " · Paused";
+    p.setFont(sized(0.8));
+    p.setPen(Dim);
+    p.drawText(card.adjusted(0, 70, 0, -12), Qt::AlignCenter, label);
 }
 
 void Panel::drawClip(QPainter &p, const Clip &c, QRect area)
@@ -747,7 +827,7 @@ void Panel::drawFooter(QPainter &p, QRect foot)
     p.drawLine(QPointF(foot.x() + 1, foot.y() + 0.5), QPointF(foot.right(), foot.y() + 0.5));
     const QFont small = sized(0.8);
     p.setFont(small);
-    const QString name = mode == Mode::Clipboard ? "Clipboard History" : mode == Mode::Dictionary ? "Define Word" : mode == Mode::Calculations ? "Calculator History" : mode == Mode::Wallpaper ? "Change Wallpaper" : "";
+    const QString name = mode == Mode::Clipboard ? "Clipboard History" : mode == Mode::Dictionary ? "Define Word" : mode == Mode::Calculations ? "Calculator History" : mode == Mode::Wallpaper ? "Change Wallpaper" : mode == Mode::Pomodoro ? "Pomodoro" : "";
     p.setPen(error.isEmpty() ? Dim : Accent.lighter(140));
     p.drawText(foot.adjusted(Pad * 2, 0, -Width / 2, 0), Qt::AlignVCenter, error.isEmpty() ? name : error);
 
@@ -834,7 +914,7 @@ void Panel::paintEvent(QPaintEvent *)
     p.setClipRect(area);
     int y = area.y() - scroll;
     for (int i = 0; i < items.size(); ++i) {
-        const int h = heightOf(i), body = items[i].type == Item::Calculator ? Card : Row;
+        const int h = heightOf(i), body = isCard(items[i]) ? Card : Row;
         if (y + h > area.y() && y < area.bottom()) {
             if (h > body) {
                 p.setFont(sized(0.75, true));
@@ -843,6 +923,7 @@ void Panel::paintEvent(QPaintEvent *)
             }
             const QRect row(area.x() + Pad, y + h - body, area.width() - Pad * 2, body);
             if (items[i].type == Item::Calculator) drawCard(p, row.adjusted(0, 0, 0, -6));
+            else if (items[i].type == Item::Countdown) drawCountdown(p, row.adjusted(0, 0, 0, -6));
             else drawRow(p, i, row);
         }
         y += h;
@@ -866,6 +947,7 @@ void Panel::paintEvent(QPaintEvent *)
             : mode == Mode::Clipboard ? (typed || filter ? "No matching entries" : "Nothing copied yet")
             : mode == Mode::Calculations ? (typed ? "No matching calculations" : "No calculations yet")
             : mode == Mode::Wallpaper ? (typed ? "No matching wallpapers" : "Put pictures or videos in ~/Pictures/Wallpapers")
+            : mode == Mode::Pomodoro ? "Type a number of minutes, up to 600"
             : !dictionary.available() ? "Run scripts/get-dictionary.sh first" : typed ? "No such word" : "Type a word";
         p.drawText(QRect(box.x() + Pad * 2, area.y(), Width, Row + 8), Qt::AlignVCenter, text);
     }

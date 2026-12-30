@@ -14,13 +14,16 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(QALCULATE REQUIRED IMPORTED_TARGET libqalculate)
 
 # Everything without a window, so the tests can use it
-add_library(core STATIC src/apps.cpp src/search.cpp src/usage.cpp src/calc.cpp src/dictionary.cpp src/store.cpp src/wallpaper.cpp)
+add_library(core STATIC src/apps.cpp src/search.cpp src/usage.cpp src/calc.cpp src/dictionary.cpp src/store.cpp src/wallpaper.cpp src/pomodoro.cpp)
 target_include_directories(core PUBLIC src)
 target_link_libraries(core PUBLIC Qt6::Core Qt6::Gui Qt6::Sql PkgConfig::QALCULATE)
 
 add_executable(launcher src/main.cpp src/panel.cpp src/desktop.cpp)
 target_link_libraries(launcher PRIVATE core Qt6::Widgets Qt6::Network LayerShellQt::Interface)
+qt_add_resources(launcher icons PREFIX / FILES icons/pengcast.png icons/pomodoro.svg icons/focus.svg icons/shortbreak.svg icons/longbreak.svg icons/stop.svg sounds/chime.wav)
 install(TARGETS launcher RUNTIME DESTINATION bin)
+install(FILES icons/pengcast.png DESTINATION share/icons/hicolor/64x64/apps)
+install(FILES pengcast.desktop DESTINATION share/applications)
 
 enable_testing()
 add_executable(tests tests/tests.cpp)

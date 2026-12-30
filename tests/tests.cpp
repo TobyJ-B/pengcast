@@ -1,6 +1,7 @@
 #include "apps.h"
 #include "calc.h"
 #include "dictionary.h"
+#include "pomodoro.h"
 #include "search.h"
 #include "store.h"
 #include "usage.h"
@@ -30,6 +31,43 @@ static App withExec(const QString &exec, bool terminal = false)
     App a;
     a.name = "My App"; a.icon = "pic"; a.path = "/x.desktop"; a.exec = exec; a.terminal = terminal;
     return a;
+}
+
+static void pomodoros(const QString &file)
+{
+    qint64 now = QDateTime(QDate(2026, 12, 28), QTime(9, 0)).toMSecsSinceEpoch();
+    const qint64 minute = 60'000;
+    CHECK(clockText(25 * minute) == "25:00" && clockText(minute - 1) == "01:00" && clockText(0) == "00:00" && clockText(90 * minute) == "90:00");
+    CHECK(!loadPomodoro(file).active());
+
+    // Pausing keeps what was left, however long the pause
+    Pomodoro p = started({}, Phase::Focus, 25, now);
+    p = paused(p, now + 10 * minute);
+    CHECK(p.active() && !p.endsAt && p.remaining(now + 99 * minute) == 15 * minute);
+    CHECK(settled(p, now + 99 * minute).left == 15 * minute);
+    p = resumed(p, now + 20 * minute);
+    CHECK(p.endsAt == now + 35 * minute);
+    CHECK(savePomodoro(file, p) && loadPomodoro(file).endsAt == p.endsAt);
+    CHECK(settled(p, p.endsAt - 1).active());
+
+    // A short break after each focus, a long one after the fourth, and focus after a break
+    p = {};
+    for (int i = 1; i <= 4; ++i) {
+        p = settled(started(p, Phase::Focus, 25, now), now + 25 * minute);
+        now += 25 * minute;
+        CHECK(!p.active() && p.done == i && p.phase == (i == 4 ? Phase::LongBreak : Phase::ShortBreak));
+        p = settled(started(p, p.phase, 5, now), now + 5 * minute);
+        now += 5 * minute;
+        CHECK(!p.active() && p.done == i && p.phase == Phase::Focus);
+    }
+    // Your own picture wins over the built-in one
+    const QString icons = QFileInfo(file).path() + "/icons";
+    CHECK(phaseIcon(icons, Phase::Focus) == ":/icons/focus.svg");
+    write(icons + "/focus.png", "x");
+    CHECK(phaseIcon(icons, Phase::Focus) == icons + "/focus.png" && phaseIcon(icons, Phase::LongBreak) == ":/icons/longbreak.svg");
+    // Stopping does not count; a new day starts over
+    CHECK(stopped(started(p, Phase::Focus, 25, now), now).done == 4);
+    CHECK(settled(p, now + 24 * 60 * minute).done == 0);
 }
 
 static QString result(const QString &question)
@@ -165,6 +203,7 @@ int main(int argc, char **argv)
     history(tmp.path() + "/history.db");
     words(tmp.path() + "/words");
     wallpapers(tmp.path() + "/pictures");
+    pomodoros(tmp.path() + "/pomodoro.json");
     const QString user = tmp.path() + "/user", sys = tmp.path() + "/sys";
     const QByteArray head = "[Desktop Entry]\nType=Application\nExec=true\n";
     write(user + "/applications/a.desktop", head + "Name=Mine\nGenericName=Web Browser\n");
