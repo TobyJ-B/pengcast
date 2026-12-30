@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><strong>A keyboard-first app launcher for Hyprland.</strong></p>
+<p align="center"><strong>A keyboard-first app launcher for Hyprland based on raycast.</strong></p>
 
 Open Pengcast and start typing. Search for an app by name, enter a calculation like `25 * 4`, or type `10 km to miles`. The apps you use most move to the top of your results.
 
