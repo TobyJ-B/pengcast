@@ -92,7 +92,7 @@ sudo pacman -S --needed curl unzip
 
 Open **Define Word** in Pengcast and type a word. Lookups work offline after the download.
 
-### Wallpapers
+### Wallpaper
 
 Install `swaybg` for still images. For video wallpapers, install `mpvpaper` and `ffmpeg` as well.
 
