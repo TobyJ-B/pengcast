@@ -147,4 +147,4 @@ This keeps your history, settings and dictionary. To erase them too, delete `~/.
 
 ## License and credits
 
-Pengcast is available under the [MIT License](LICENSE). Its design and search ranking were inspired by [Raymarch](https://github.com/SylvanFranklin/raymarch). The optional dictionary uses [Open English WordNet 2025](https://en-word.net/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Pengcast is available under the [MIT License](LICENSE). The optional dictionary uses [Open English WordNet 2025](https://en-word.net/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
